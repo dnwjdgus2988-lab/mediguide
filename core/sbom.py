@@ -52,13 +52,13 @@ def _npm(root):
                 if not key or "version" not in v:
                     continue
                 name = v.get("name") or key.split("node_modules/")[-1]
-                out.append(_comp(name, v["version"], "npm", f"pkg:npm/{urllib.parse.quote(name, safe='@/')}@{v['version']}", src,
+                out.append(_comp(name, v["version"], "npm", f"pkg:npm/{urllib.parse.quote(name, safe='/')}@{v['version']}", src,
                                  v.get("license", ""), "optional" if v.get("dev") else "required"))
         else:  # v1
             def walk(deps):
                 for name, v in (deps or {}).items():
                     if "version" in v and not str(v["version"]).startswith(("file:", "git")):
-                        out.append(_comp(name, v["version"], "npm", f"pkg:npm/{urllib.parse.quote(name, safe='@/')}@{v['version']}", src,
+                        out.append(_comp(name, v["version"], "npm", f"pkg:npm/{urllib.parse.quote(name, safe='/')}@{v['version']}", src,
                                          "", "optional" if v.get("dev") else "required"))
                     walk(v.get("dependencies"))
             walk(d.get("dependencies"))
@@ -72,7 +72,8 @@ def _npm(root):
                 for name, ver in (d.get(sec) or {}).items():
                     m = re.match(r"^[~^=v]?(\d+\.\d+\.\d+)", str(ver))
                     v = m.group(1) if m else ""
-                    out.append(_comp(name, v, "npm", f"pkg:npm/{name}@{v}" if v else f"pkg:npm/{name}", _rel(root, pj), "", scope))
+                    purl = f"pkg:npm/{urllib.parse.quote(name, safe='/')}"  # @스코프는 %40으로 적는다
+                    out.append(_comp(name, v, "npm", purl + (f"@{v}" if v else ""), _rel(root, pj), "", scope))
     return out
 
 
@@ -240,15 +241,22 @@ def _severity(v):
     return "확인 필요"
 
 
+def ver_key(ver):
+    m = re.match(r"v?(\d+(?:\.\d+)*)", ver)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
 def _fixed(v, purl):
+    """설치 버전 이상인 수정 버전 중 가장 낮은 것 (수정 버전은 4.2.x·5.1.x처럼 갈래마다 따로 나온다)."""
+    base, _, ver = purl.partition("@")
+    fixes = []
     for a in v.get("affected", []):
-        if (a.get("package") or {}).get("purl", "").split("@")[0] not in ("", purl.split("@")[0]):
+        if (a.get("package") or {}).get("purl", "").split("@")[0] not in ("", base):
             continue
         for r in a.get("ranges", []):
-            for e in r.get("events", []):
-                if "fixed" in e:
-                    return e["fixed"]
-    return ""
+            if r.get("type") != "GIT":  # GIT 범위의 값은 버전이 아니라 커밋 해시
+                fixes += [e["fixed"] for e in r.get("events", []) if "fixed" in e]
+    return min((f for f in fixes if ver_key(f) >= ver_key(ver)), key=ver_key, default="")
 
 
 def query_osv(components):
