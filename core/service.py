@@ -453,7 +453,8 @@ def build_snapshot(dev, asm):
                     vs = [sb["vulns"].get(v, {"id": v, "severity": "확인 필요"}) for v in c["vulns"]]
                     order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
                     worst = min((order.get(v["severity"], 4) for v in vs), default=4)
-                    fixed = next((v.get("fixed", {}).get(c["purl"]) for v in vs if v.get("fixed", {}).get(c["purl"])), "")
+                    # 취약점이 여러 건이면 모두 해결되는 가장 높은 버전
+                    fixed = max((v.get("fixed", {}).get(c["purl"]) or "" for v in vs), key=sbom.ver_key)
                     sb_vuln.append({"name": c["name"], "version": c["version"], "ecosystem": c["ecosystem"], "n": len(vs),
                                     "worst": ["Critical", "High", "Medium", "Low", "확인 필요"][worst], "fixed": fixed,
                                     "ids": [v["id"] for v in vs][:4]})
